@@ -361,6 +361,23 @@ class AbastecimentoPdvService {
     return ResultadoIniciarPdv.fromJson(resp as Map<String, dynamic>);
   }
 
+  // 06/12/2026 (pedido do Daniel: Voltar em todas as telas do fluxo) —
+  // ao voltar da tela do código para corrigir, encerra a transação aberta.
+  // Devolve 'ok' (encerrou), o status atual se o posto já agiu
+  // ('confirmado'/'negado'/'expirado') ou 'erro' se não deu para falar com
+  // o servidor.
+  static Future<String> cancelarParaCorrigir(int abastecimentoPdvId) async {
+    try {
+      final resp = await SupabaseService.client.rpc(
+        'cancelar_abastecimento_pdv_motorista',
+        params: {'p_abastecimento_pdv_id': abastecimentoPdvId},
+      );
+      return (resp as Map<String, dynamic>)['status'] as String? ?? 'erro';
+    } catch (_) {
+      return 'erro';
+    }
+  }
+
   // Etapa 3 (06/12/2026, auditoria de hodômetro por foto): depois que a
   // transação é criada, guarda a foto do painel e o que o OCR leu, pra o
   // gestor comparar com o valor digitado. Best-effort: qualquer falha aqui

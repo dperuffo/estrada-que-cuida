@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_drawer.dart';
+import '../../../core/widgets/botao_voltar_fluxo.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/abastecimento_pdv_provider.dart';
 
@@ -74,7 +75,10 @@ class _AbastecimentoPdvIniciarScreenState
         ),
         foregroundColor: AppTheme.glassTexto,
         iconTheme: IconThemeData(color: AppTheme.glassIcone),
+        leading: const BotaoVoltarFluxo(),
+        leadingWidth: BotaoVoltarFluxo.largura,
         title: const Text('Abastecer neste posto'),
+        actions: const [BotaoMenuLateral()],
       ),
       drawer: const AppDrawer(),
       body: _buildBody(),

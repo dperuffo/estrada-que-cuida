@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/widgets/app_drawer.dart';
+import '../../../core/widgets/botao_voltar_fluxo.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/abastecimento_pdv_provider.dart';
 import 'captura_hodometro_camera_screen.dart';
@@ -280,7 +281,10 @@ class _AbastecimentoPdvHodometroScreenState
         ),
         foregroundColor: AppTheme.glassTexto,
         iconTheme: IconThemeData(color: AppTheme.glassIcone),
+        leading: const BotaoVoltarFluxo(),
+        leadingWidth: BotaoVoltarFluxo.largura,
         title: const Text('Hodômetro do veículo'),
+        actions: const [BotaoMenuLateral()],
       ),
       drawer: const AppDrawer(),
       body: _carregandoContexto

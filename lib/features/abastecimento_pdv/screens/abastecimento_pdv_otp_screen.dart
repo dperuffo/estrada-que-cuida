@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/widgets/app_drawer.dart';
+import '../../../core/widgets/botao_voltar_fluxo.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/abastecimento_pdv_provider.dart';
 
@@ -65,6 +66,62 @@ class _AbastecimentoPdvOtpScreenState extends State<AbastecimentoPdvOtpScreen> {
     super.dispose();
   }
 
+  bool _voltando = false;
+
+  // 06/12/2026 (pedido do Daniel): o motorista pode voltar para corrigir
+  // (posto, hodômetro). Enquanto o código está valendo, pergunta antes e
+  // encerra este código no servidor — ao confirmar de novo, sai um código novo.
+  Future<void> _voltarParaCorrigir() async {
+    if (_voltando) return;
+    if (_statusTransacao != null && _statusTransacao != 'aguardando_pdv') {
+      if (_statusTransacao == 'expirado') {
+        voltarNoFluxo(context);
+      } else {
+        context.push('/abastecimento-pdv/acompanhar/${widget.abastecimentoPdvId}');
+      }
+      return;
+    }
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Voltar e corrigir?'),
+        content: const Text(
+          'Este código será cancelado. Depois de corrigir, você recebe um código novo para mostrar ao frentista.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Ficar aqui')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Voltar e corrigir')),
+        ],
+      ),
+    );
+    if (confirmou != true || !mounted) return;
+
+    setState(() => _voltando = true);
+    final resultado = await AbastecimentoPdvService.cancelarParaCorrigir(widget.abastecimentoPdvId);
+    if (!mounted) return;
+    setState(() => _voltando = false);
+
+    switch (resultado) {
+      case 'confirmado':
+      case 'negado':
+        // O posto já registrou este abastecimento: não dá mais para voltar.
+        setState(() => _statusTransacao = resultado);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('O posto já registrou este abastecimento. Veja o resultado.')),
+        );
+        context.push('/abastecimento-pdv/acompanhar/${widget.abastecimentoPdvId}');
+        return;
+      case 'erro':
+        // Sem conexão: volta mesmo assim; este código expira sozinho no prazo.
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sem conexão para cancelar o código; ele expira sozinho.')),
+        );
+        break;
+    }
+    _timer?.cancel();
+    voltarNoFluxo(context);
+  }
+
   Future<void> _resincronizar({bool iniciandoTimer = false}) async {
     setState(() => _carregandoRefresh = true);
     try {
@@ -105,72 +162,90 @@ class _AbastecimentoPdvOtpScreenState extends State<AbastecimentoPdvOtpScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        flexibleSpace: Container(
-          decoration: BoxDecoration(gradient: AppTheme.glassNavGradient),
+    // O voltar do celular (botão ou gesto) passa pela mesma pergunta.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _voltarParaCorrigir();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          flexibleSpace: Container(
+            decoration: BoxDecoration(gradient: AppTheme.glassNavGradient),
+          ),
+          foregroundColor: AppTheme.glassTexto,
+          iconTheme: IconThemeData(color: AppTheme.glassIcone),
+          leading: BotaoVoltarFluxo(onVoltar: _voltarParaCorrigir),
+          leadingWidth: BotaoVoltarFluxo.largura,
+          title: const Text('Código do abastecimento'),
+          actions: const [BotaoMenuLateral()],
         ),
-        foregroundColor: AppTheme.glassTexto,
-        iconTheme: IconThemeData(color: AppTheme.glassIcone),
-        title: const Text('Código do abastecimento'),
-      ),
-      drawer: const AppDrawer(),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (widget.nomeRevenda != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                widget.nomeRevenda!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-              ),
-            ),
-          Text(
-            'Mostre este código e este OTP ao frentista para confirmar o abastecimento no PDV.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppTheme.glassTextoMuted),
-          ),
-          const SizedBox(height: 24),
-          _buildCard(
-            label: 'Código do abastecimento',
-            valor: _codigo ?? '----------',
-          ),
-          const SizedBox(height: 16),
-          _buildCardOtp(),
-          if (widget.otpValidoAteTransacao != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              'Válido até ${_formatoHora.format(widget.otpValidoAteTransacao!.toLocal())}',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppTheme.glassTextoMuted, fontSize: 12),
-            ),
-          ],
-          if (_statusTransacao != null && _statusTransacao != 'aguardando_pdv') ...[
-            const SizedBox(height: 20),
-            Card(
-              color: AppTheme.statusInativo.withValues(alpha: 0.1),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
+        drawer: const AppDrawer(),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (widget.nomeRevenda != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  _mensagemStatus(_statusTransacao!),
+                  widget.nomeRevenda!,
                   textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
                 ),
               ),
+            Text(
+              'Mostre este código e este OTP ao frentista para confirmar o abastecimento no PDV.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppTheme.glassTextoMuted),
             ),
+            const SizedBox(height: 24),
+            _buildCard(
+              label: 'Código do abastecimento',
+              valor: _codigo ?? '----------',
+            ),
+            const SizedBox(height: 16),
+            _buildCardOtp(),
+            if (widget.otpValidoAteTransacao != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Válido até ${_formatoHora.format(widget.otpValidoAteTransacao!.toLocal())}',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppTheme.glassTextoMuted, fontSize: 12),
+              ),
+            ],
+            if (_statusTransacao != null && _statusTransacao != 'aguardando_pdv') ...[
+              const SizedBox(height: 20),
+              Card(
+                color: AppTheme.statusInativo.withValues(alpha: 0.1),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    _mensagemStatus(_statusTransacao!),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ],
+            if (_erro != null) ...[
+              const SizedBox(height: 12),
+              Text(_erro!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.statusInativo)),
+            ],
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () => context.push('/abastecimento-pdv/acompanhar/${widget.abastecimentoPdvId}'),
+              child: const Text('Acompanhar confirmação'),
+            ),
+            if (_statusTransacao == null || _statusTransacao == 'aguardando_pdv' || _statusTransacao == 'expirado') ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _voltando ? null : _voltarParaCorrigir,
+                icon: const Icon(Icons.arrow_back),
+                label: Text(_voltando ? 'Cancelando código...' : 'Voltar e corrigir'),
+              ),
+            ],
           ],
-          if (_erro != null) ...[
-            const SizedBox(height: 12),
-            Text(_erro!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.statusInativo)),
-          ],
-          const SizedBox(height: 24),
-          ElevatedButton(
-            onPressed: () => context.push('/abastecimento-pdv/acompanhar/${widget.abastecimentoPdvId}'),
-            child: const Text('Acompanhar confirmação'),
-          ),
-        ],
+        ),
       ),
     );
   }
