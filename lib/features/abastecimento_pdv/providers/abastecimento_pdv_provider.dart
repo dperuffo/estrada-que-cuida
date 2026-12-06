@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 import '../../../core/services/supabase_service.dart';
 
 // Fase 2 PDV (02/10/2026, "Vamos para a fase 2") — fluxo do motorista pra
@@ -124,6 +125,9 @@ class ResultadoIniciarPdv {
   // Fase 5 PDV — só vem preenchido quando status == 'hodometro_invalido',
   // pra tela mostrar "tem que ser maior que X km".
   final num? ultimoHodometro;
+  // Etapa 3 (06/12/2026) — id do motorista, usado como pasta da foto do
+  // hodômetro no bucket abastecimentos-evidencias.
+  final String? motoristaId;
 
   const ResultadoIniciarPdv({
     required this.status,
@@ -135,6 +139,7 @@ class ResultadoIniciarPdv {
     this.raioPermitidoMetros,
     this.nomeRevenda,
     this.ultimoHodometro,
+    this.motoristaId,
   });
 
   factory ResultadoIniciarPdv.fromJson(Map<String, dynamic> json) {
@@ -150,6 +155,7 @@ class ResultadoIniciarPdv {
       raioPermitidoMetros: json['raioPermitidoMetros'] as num?,
       nomeRevenda: json['nomeRevenda'] as String?,
       ultimoHodometro: json['ultimoHodometro'] as num?,
+      motoristaId: json['motoristaId'] as String?,
     );
   }
 }
@@ -353,6 +359,41 @@ class AbastecimentoPdvService {
       },
     );
     return ResultadoIniciarPdv.fromJson(resp as Map<String, dynamic>);
+  }
+
+  // Etapa 3 (06/12/2026, auditoria de hodômetro por foto): depois que a
+  // transação é criada, guarda a foto do painel e o que o OCR leu, pra o
+  // gestor comparar com o valor digitado. Best-effort: qualquer falha aqui
+  // é ignorada e NÃO atrapalha o abastecimento (a auditoria só mostra a
+  // linha como "sem foto").
+  static Future<void> registrarEvidenciaHodometro({
+    required int abastecimentoPdvId,
+    required String motoristaId,
+    required Uint8List fotoBytes,
+    num? hodometroOcr,
+    num? confianca,
+  }) async {
+    try {
+      final caminho = '$motoristaId/pdv/$abastecimentoPdvId.jpg';
+      await SupabaseService.client.storage
+          .from('abastecimentos-evidencias')
+          .uploadBinary(
+            caminho,
+            fotoBytes,
+            fileOptions: const FileOptions(contentType: 'image/jpeg'),
+          );
+      await SupabaseService.client.rpc(
+        'registrar_evidencia_hodometro_pdv',
+        params: {
+          'p_abastecimento_pdv_id': abastecimentoPdvId,
+          'p_foto_path': caminho,
+          'p_hodometro_ocr': hodometroOcr,
+          'p_confianca': confianca,
+        },
+      );
+    } catch (_) {
+      // Sem foto na auditoria é melhor que travar o motorista na bomba.
+    }
   }
 
   // Fase 5 PDV — chamada pela tela de captura de hodômetro antes de

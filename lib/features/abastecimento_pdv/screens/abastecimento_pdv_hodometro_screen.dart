@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,6 +47,9 @@ class _AbastecimentoPdvHodometroScreenState
   String? _placa;
   String? _erro;
   bool _confiancaBaixa = false;
+  // Etapa 3 — o que o OCR leu desta foto (vai pra auditoria junto da foto).
+  num? _ocrHodometro;
+  num? _ocrConfianca;
 
   @override
   void initState() {
@@ -154,6 +158,8 @@ class _AbastecimentoPdvHodometroScreenState
       _lendoOcr = true;
       _erro = null;
       _confiancaBaixa = false;
+      _ocrHodometro = null;
+      _ocrConfianca = null;
     });
 
     final resultado = await OcrHodometroService().lerHodometro(bytes, recorte: recorte);
@@ -161,6 +167,8 @@ class _AbastecimentoPdvHodometroScreenState
 
     setState(() {
       _lendoOcr = false;
+      _ocrHodometro = resultado.hodometro;
+      _ocrConfianca = resultado.confianca;
       if (resultado.hodometro != null) {
         _hodometroCtrl.text = resultado.hodometro!.toStringAsFixed(0);
       }
@@ -201,6 +209,18 @@ class _AbastecimentoPdvHodometroScreenState
 
       switch (resultado.status) {
         case 'aguardando_pdv':
+          final fotoBytes = _fotoBytes;
+          if (fotoBytes != null && resultado.id != null && resultado.motoristaId != null) {
+            unawaited(
+              AbastecimentoPdvService.registrarEvidenciaHodometro(
+                abastecimentoPdvId: resultado.id!,
+                motoristaId: resultado.motoristaId!,
+                fotoBytes: fotoBytes,
+                hodometroOcr: _ocrHodometro,
+                confianca: _ocrConfianca,
+              ),
+            );
+          }
           context.push(
             '/abastecimento-pdv/otp',
             extra: {
